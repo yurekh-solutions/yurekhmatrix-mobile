@@ -11,10 +11,12 @@ import {
   TextInput,
   SafeAreaView,
   Alert,
+  Linking,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useAuth } from '../contexts/AuthContext';
+import { submitRFQ } from '../lib/api';
 
 const { width } = Dimensions.get('window');
 
@@ -177,19 +179,27 @@ const RFQScreen: React.FC<RFQScreenProps> = ({ visible, product, onClose, onAddT
         createdAt: new Date(),
       };
 
-      // Post to backend RFQ endpoint
-      const response = await fetch(
-        'https://backendmatrix-ritzyard.onrender.com/api/rfq/create',
-        {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify(rfqData),
-        }
-      );
+      // Send it to the endpoint the platform actually exposes, in the line-item
+      // shape it validates, so the request is stored and routed to the supplier
+      // who lists this product instead of disappearing on a 404.
+      const submission = await submitRFQ({
+        customerName,
+        company: companyName,
+        location: deliveryLocation,
+        email,
+        phone,
+        items: [{
+          productId: String(product.id),
+          productName: product.name,
+          category: product.category,
+          brand: selectedBrand || 'Standard',
+          grade: selectedGrade || 'Standard',
+          quantity: parseInt(quantity),
+        }],
+        totalItems: 1,
+      });
 
-      if (response.ok) {
+      if (submission.success) {
         // Send WhatsApp message to admin with comprehensive RFQ details
         const whatsappMessage = `*REQUEST FOR QUOTATION (RFQ)*
 ----------------------------------------
@@ -227,9 +237,9 @@ Please confirm quotation details and expected timeline.`;
               text: 'Share on WhatsApp',
               onPress: () => {
                 // Open WhatsApp
-                window.open(whatsappUrl, '_blank');
+                Linking.openURL(whatsappUrl);
                 // Call the onAddToCart callback
-                onAddToCart(rfqData);
+                onAddToCart?.(rfqData);
                 resetForm();
                 onClose();
               },
@@ -238,7 +248,7 @@ Please confirm quotation details and expected timeline.`;
               text: 'Done',
               onPress: () => {
                 // Call the onAddToCart callback
-                onAddToCart(rfqData);
+                onAddToCart?.(rfqData);
                 resetForm();
                 onClose();
               },
@@ -246,7 +256,7 @@ Please confirm quotation details and expected timeline.`;
           ]
         );
       } else {
-        Alert.alert('Error', 'Failed to submit RFQ. Please try again.');
+        Alert.alert('Error', submission.message || 'Failed to submit RFQ. Please try again.');
       }
     } catch (error) {
       Alert.alert('Error', 'Network error. Please check your connection.');
